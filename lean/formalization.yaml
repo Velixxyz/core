@@ -83,7 +83,6 @@ packages:
       - lean/mersenne31/Mersenne31/Mersenne31Spec.lean
     editable_proof_files:
       - lean/mersenne31/Mersenne31/Mersenne31Proofs.lean
-      - lean/mersenne31/Mersenne31/FastReduce64.lean
     theorems:
       - id: reduce_step_mod
         symbol: Mersenne31.reduceStep_mod
@@ -96,12 +95,6 @@ packages:
       - id: fast_reduce_closure
         symbol: Mersenne31.fastReduce_closure
         statement_def: Mersenne31.FastReduceClosureStmt
-        status: verified
-      - id: fast_reduce3_eq_mod
-        symbol: Mersenne31.fastReduce3_eq_mod
-        status: verified
-      - id: fast_reduce3_eq_fast_reduce
-        symbol: Mersenne31.fastReduce3_eq_fastReduce
         status: verified
       - id: field_closure
         symbol: Mersenne31.field_closure

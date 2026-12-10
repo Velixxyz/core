@@ -136,8 +136,9 @@ Design inputs (not yet ratified): Draft RFCs #38/#39 (`@Seraphimchyk`), #35 (`@k
 | Claim | Status |
 | --- | --- |
 | 21 M cap and halving schedule (Bitcoin constants) | `[proved]` in `lean/monetary-invariants` (see §4.2 on rescaling) |
-| Mersenne31 ring laws (closure, commutativity, associativity, distributivity, identities, additive inverse), `fastReduce x = x % P` for `x < 2^62`, and 3-fold `fastReduce3 x = x % P` for all `u64` (`x < 2^64`) | `[proved]` in `lean/mersenne31` (#24, #66) |
-| Mersenne31 multiplicative inverse (`inv`) and `pow` | `[tested]` in Rust only (`crates/core-types`). No Lean theorem yet |
+| Mersenne31 ring laws (closure, commutativity, associativity, distributivity, identities, additive inverse) and `fastReduce x = x % P` for `x < 2^62` | `[proved]` in `lean/mersenne31` (G1 spec-locked in `Mersenne31Spec.lean`) |
+| Mersenne31 3-fold `fastReduce3 x = x % P` for all `u64` (`x < 2^64`) and agreement with `fastReduce` on `x < 2^62` | `[proved]` in `lean/mersenne31/Mersenne31/FastReduce64.lean` (#66; standard axioms, not yet moved into G1-locked `Mersenne31Spec.lean`) |
+| Mersenne31 multiplicative inverse (`inv`) | `[tested]` in Rust only (`crates/core-types`). `inv` has no Lean theorem yet |
 | Domain-separated, depth-checked Merkle (`0x00`/`0x01`/`0x02` tags, sentinel padding) | `[tested]` in Rust (#53, all indices for `n ≤ 17`, mutation and odd-tree regressions). Lean spec and vectors pending in #56 |
 | PoW verification ≈ 4.7 µs, ≈ 200 B state | `[measured: Draft PR #39 crates/pow-bench]` — not yet merged or independently reproduced |
 | Orbit/LEO orphan rate, DAA partition recovery, rental-attack cost | `[estimate]` — deterministic harnesses in `crates/adversary-sim` (#59); hardware and link inputs remain `[estimate]` pending sourced telemetry |

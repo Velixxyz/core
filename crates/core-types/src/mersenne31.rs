@@ -56,8 +56,9 @@ pub const fn reduce_step(x: u64) -> u64 {
     (x & P_U64) + (x >> 31)
 }
 
-/// Exact division-free reduction for any `x: u64` (proven equal to `x % P` for `x < 2^62` in
-/// `Mersenne31.fastReduce_eq_mod`, with a third fold so arbitrary `u64` inputs never corrupt in release builds).
+/// Exact division-free reduction for any `x: u64` (proven equal to `x % P` for all `x < 2^64` in
+/// `Mersenne31.fastReduce3_eq_mod`, and equal to 2-fold `fastReduce` for `x < 2^62` in
+/// `Mersenne31.fastReduce3_eq_fastReduce`).
 #[inline]
 pub const fn fast_reduce(x: u64) -> u32 {
     let s1 = reduce_step(x);

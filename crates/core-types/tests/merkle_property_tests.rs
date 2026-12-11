@@ -111,6 +111,41 @@ fn all_proofs_from_levels(leaves: &[Vec<u8>]) -> Vec<Vec<[u8; 32]>> {
         .collect()
 }
 
+/// Levels of the real padded tree (leaf digests for `0..n`, `padding_digest` for
+/// `n..width`), built once per tree so every padding slot's true sibling path can
+/// be read off without rebuilding. Folding `padding_digest` along a slot's path
+/// reproduces the tree root; the padding test asserts that so each path is
+/// known-good before attacker bytes are tried on it.
+fn padded_tree_levels(leaves: &[Vec<u8>]) -> Vec<Vec<[u8; 32]>> {
+    let depth = expected_merkle_depth(leaves.len() as u64).unwrap();
+    let width = 1usize << depth;
+    let mut level: Vec<[u8; 32]> = leaves
+        .iter()
+        .map(|leaf| h32(LEAF_DOMAIN_TAG, leaf))
+        .collect();
+    level.resize(width, padding_digest(&h32));
+    let mut levels = vec![level];
+    while levels.last().unwrap().len() > 1 {
+        let prev = levels.last().unwrap();
+        let next: Vec<[u8; 32]> = prev
+            .chunks_exact(2)
+            .map(|pair| hash_internal_node(&h32, &pair[0], &pair[1]))
+            .collect();
+        levels.push(next);
+    }
+    levels
+}
+
+fn slot_proof_from_levels(levels: &[Vec<[u8; 32]>], idx: usize) -> Vec<[u8; 32]> {
+    let mut proof = Vec::with_capacity(levels.len() - 1);
+    let mut idx = idx;
+    for level in &levels[..levels.len() - 1] {
+        proof.push(level[idx ^ 1]);
+        idx >>= 1;
+    }
+    proof
+}
+
 /// Property 1 (completeness) + exhaustive index sweep on random leaves for small trees.
 #[test]
 fn completeness_random_leaves_every_index_small_trees() {
@@ -195,10 +230,14 @@ fn completeness_mutation_and_depth_binding_random_trees() {
                 !verify_domain_merkle_proof(h32, leaf, j as u64, n as u64, &proof, &root),
                 "round={round} n={n} i={i} j={j}: wrong index accepted"
             );
-            assert!(
-                !verify_domain_merkle_proof(h32, &leaves[j], i as u64, n as u64, &proof, &root),
-                "round={round} n={n} i={i} j={j}: other leaf accepted at index i"
-            );
+            // Only meaningful when the two leaves actually differ: identical bytes
+            // at j would verify at i by definition (same leaf digest, same proof).
+            if leaves[j] != *leaf {
+                assert!(
+                    !verify_domain_merkle_proof(h32, &leaves[j], i as u64, n as u64, &proof, &root),
+                    "round={round} n={n} i={i} j={j}: other leaf accepted at index i"
+                );
+            }
         }
 
         // 2d. Truncating, extending, or reordering the proof fails.
@@ -350,6 +389,9 @@ fn padding_and_no_duplicate_leaf_collision_random_trees() {
             dup_proofs[n - 1],
             domain_merkle_proof(h32, &dup, n - 1).unwrap()
         );
+        // Real padded-tree levels, built once, for the true-path forgery below.
+        let padded_levels = padded_tree_levels(&leaves);
+        assert_eq!(padded_levels.last().unwrap()[0], root);
         for pad_idx in n..width {
             let forged = &dup_proofs[pad_idx];
             assert!(
@@ -383,6 +425,64 @@ fn padding_and_no_duplicate_leaf_collision_random_trees() {
                         &root
                     ),
                     "n={n}: attacker-chosen leaf proven at padding index {pad_idx}"
+                );
+            }
+
+            // Strongest padding forgery: the TRUE sibling path of this padding
+            // slot in the real padded tree, with leaf_count overstated to the
+            // full width. First prove the path is genuine by folding the
+            // padding sentinel along it back to the root; then show that no
+            // attacker-chosen leaf bytes verify on it (a real leaf digest can
+            // never equal the padding sentinel under domain separation).
+            let true_path = slot_proof_from_levels(&padded_levels, pad_idx);
+            let mut folded = padding_digest(&h32);
+            let mut idx = pad_idx;
+            for sibling in &true_path {
+                folded = if idx & 1 == 0 {
+                    hash_internal_node(&h32, &folded, sibling)
+                } else {
+                    hash_internal_node(&h32, sibling, &folded)
+                };
+                idx >>= 1;
+            }
+            assert_eq!(
+                folded, root,
+                "n={n}: padded-slot path does not fold to root"
+            );
+            assert!(
+                !verify_domain_merkle_proof(
+                    h32,
+                    last,
+                    pad_idx as u64,
+                    width as u64,
+                    &true_path,
+                    &root
+                ),
+                "n={n}: last leaf proven at padding index {pad_idx} with true padded path"
+            );
+            assert!(
+                !verify_domain_merkle_proof(
+                    h32,
+                    &[],
+                    pad_idx as u64,
+                    width as u64,
+                    &true_path,
+                    &root
+                ),
+                "n={n}: empty leaf proven at padding index {pad_idx} with true padded path"
+            );
+            for _ in 0..3 {
+                let attacker_leaf = rng.leaf();
+                assert!(
+                    !verify_domain_merkle_proof(
+                        h32,
+                        &attacker_leaf,
+                        pad_idx as u64,
+                        width as u64,
+                        &true_path,
+                        &root
+                    ),
+                    "n={n}: attacker leaf proven at padding index {pad_idx} with true padded path"
                 );
             }
         }

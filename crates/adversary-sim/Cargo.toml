@@ -1,0 +1,9 @@
+[package]
+name = "adversary-sim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Executable adversary simulation harnesses (A1 rental 51% cost, A2 partition DAA recovery, A3 Starlink/LEO orphan rates) for ARCHITECTURE.md"
+
+[dependencies]

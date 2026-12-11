@@ -27,6 +27,9 @@ pub enum ProtocolError {
 }
 
 /// Checked value-conservation helper (`sum(outputs) == sum(inputs) + subsidy`).
+///
+/// Status: Rust-only prototype (mirrors `MonetarySpec.lean::ValidValueTransition`, but has no
+/// Lean ↔ Rust differential vectors in CI yet; see `ARCHITECTURE.md` §8).
 pub fn verify_value_conservation(
     inputs: &[Amount],
     subsidy: Amount,

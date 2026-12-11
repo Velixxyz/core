@@ -49,7 +49,7 @@ pub fn test_mix_hash(a: u64, b: u64) -> u64 {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Domain-separated Merkle tree (consensus construction)
+// Domain-separated Merkle tree (Rust-only prototype; Lean spec and vectors pending in #56)
 // ---------------------------------------------------------------------------------------------
 //
 // Tree shape (normative for `verify_domain_merkle_proof`, `domain_merkle_root`,
@@ -194,6 +194,9 @@ where
 }
 
 /// Reference builder: the domain-separated root of `leaves` (`None` for an empty tree).
+///
+/// Status: Rust-only prototype (see [`verify_domain_merkle_proof`]; do not call from consensus
+/// code until `DomainMerkleSpec.lean` and differential vectors land in #56).
 pub fn domain_merkle_root<H, L>(hash_domain: H, leaves: &[L]) -> Option<[u8; 32]>
 where
     H: Fn(u8, &[u8]) -> [u8; 32],
@@ -208,6 +211,9 @@ where
 
 /// Reference builder: the inclusion proof for `leaves[leaf_index]`
 /// (`None` if `leaf_index >= leaves.len()`).
+///
+/// Status: Rust-only prototype (see [`verify_domain_merkle_proof`]; do not call from consensus
+/// code until `DomainMerkleSpec.lean` and differential vectors land in #56).
 pub fn domain_merkle_proof<H, L>(hash_domain: H, leaves: &[L], leaf_index: usize) -> Option<Vec<[u8; 32]>>
 where
     H: Fn(u8, &[u8]) -> [u8; 32],

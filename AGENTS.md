@@ -3,7 +3,8 @@
 **Repository:** `post-quantum-reserve/core`  
 **Mission:** Post-Quantum, AI-Safe, Censorship-Resistant Decentralized Store of Value  
 **Canonical Values:** [`CONSTITUTION.md`](./CONSTITUTION.md)  
-**Incentives & Anti-Slop Policy:** [`INCENTIVES.md`](./INCENTIVES.md)
+**Incentives & Anti-Slop Policy:** [`INCENTIVES.md`](./INCENTIVES.md)  
+**Code, Spec & Security Review Rubric:** [`REVIEW.md`](./REVIEW.md)
 
 All autonomous coding agents (Antigravity, Claude Code, Codex, OpenCode, Lean provers) and human contributors operating in this repository MUST follow these rules.
 
@@ -24,6 +25,11 @@ All autonomous coding agents (Antigravity, Claude Code, Codex, OpenCode, Lean pr
 6. **Check Open PRs, Claims & `under-review` Labels First:** Only the single merged PR wins a bounty for a given issue. Claiming rules depend on tier (see [`INCENTIVES.md`](./INCENTIVES.md) §1.3):
    - **`T0` / `T1`:** First merged PR wins. Slower or duplicate PRs—even if passing CI—are closed without payout.
    - **`T2`+:** Comment `/claim` on an unclaimed issue first (48-hour exclusive work timebox, max 1 active claim per contributor). PRs from non-claimants on an actively claimed (`in-progress`) issue are not bounty-eligible.
+7. **Multi-Pass Review for Architecture, Governance & Consensus-Design PRs:** Any PR in this category needs **at least two independent review passes**, recorded as PR comments or reviews, before merge. The category covers `ARCHITECTURE.md`, `CONSTITUTION.md`, `INCENTIVES.md`, `deny.toml`, `AGENTS.md`, `REVIEW.md`, `CONTRIBUTING.md`, `.github/workflows/*`, `rfcs/`, any `*Spec.lean` or `lean/*/Axiom*.lean`, and consensus-rule changes in `crates/`.
+   - Each pass follows [`REVIEW.md`](./REVIEW.md) (loaded from `origin/main`), checks the change against [`CONSTITUTION.md`](./CONSTITUTION.md) and [`ARCHITECTURE.md`](./ARCHITECTURE.md), and must be pairwise distinct from both the PR author (human or agent session) and the other reviewer(s) — preferring distinct models when both passes are agent-run. Neither an author, co-author, nor assisting operator (including via an alternate GitHub account) counts as a reviewer of their own change.
+   - For PRs touching `G1`-locked paths (`CONSTITUTION.md`, `deny.toml`, `LEDGER.json`, `INCENTIVES.md`, `.github/workflows/*`, or locked `*Spec.lean`), at least one pass must come from a maintainer or a reviewer already accepted by maintainers.
+   - Each review pass must include the canonical `Reviewer:` line defined in [`REVIEW.md`](./REVIEW.md) §5 (`Reviewer: @<github-handle> via <Harness> (<Model>), session <session-id> — non-author`, or `Reviewer: @<github-handle> (human) — non-author` for human-only reviews, using a real session ID) and record the exact reviewed head commit SHA (`Commit Reviewed: <head-sha>`).
+   - Passing CI is necessary but not a review pass. Before merging, the merging maintainer confirms both passes reviewed the **current head SHA** (or that each reviewer explicitly reaffirmed their pass for that exact new head SHA after inspecting the intervening diff).
 
 ---
 
@@ -36,9 +42,10 @@ Maintainers do not review PRs with failing CI. Before opening a PR or marking it
    cargo deny check licenses
    ```
    Only licenses listed in [`deny.toml`](./deny.toml) (`MIT`, `Apache-2.0`, `ISC`, `BSD-2-Clause`, `BSD-3-Clause`, `Zlib`, `Unicode-3.0`) are permitted.
-2. **Gate G3 — Rust Workspace Tests:**
+2. **Gate G3 — Rust Workspace Tests (debug + release):**
    ```bash
    cargo test --workspace --locked
+   cargo test --workspace --locked --release
    ```
 3. **Gate G2 — Lean 4 Kernel Build & Axiom Verification:**
    For every modified or affected Lake package under `lean/`:

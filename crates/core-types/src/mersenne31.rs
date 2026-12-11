@@ -56,8 +56,10 @@ pub const fn reduce_step(x: u64) -> u64 {
     (x & P_U64) + (x >> 31)
 }
 
-/// Exact division-free reduction for any `x: u64` (proven equal to `x % P` for `x < 2^62` in
-/// `Mersenne31.fastReduce_eq_mod`, with a third fold so arbitrary `u64` inputs never corrupt in release builds).
+/// Exact division-free reduction for any `x: u64` (Lean model `Mersenne31.fastReduce3` proven
+/// equal to `x % P` for all `x < 2^64` in `Mersenne31.fastReduce3_eq_mod` and equal to 2-fold
+/// `fastReduce` on `x < 2^62` in `Mersenne31.fastReduce3_eq_fastReduce`; Rust correspondence
+/// `[tested]`).
 #[inline]
 pub const fn fast_reduce(x: u64) -> u32 {
     let s1 = reduce_step(x);
@@ -115,6 +117,9 @@ pub const fn mul(a: u32, b: u32) -> u32 {
 }
 
 /// Square-and-multiply exponentiation in `GF(2^31 - 1)` (release-safe for all `u32`).
+///
+/// Status: Rust-only prototype (tested in Rust; no Lean theorem or differential vectors yet —
+/// do not call from consensus code until formalized under `ARCHITECTURE.md` §8).
 pub const fn pow(base: u32, mut exp: u32) -> u32 {
     let mut base = canonicalize(base);
     let mut acc: u32 = 1;
@@ -129,6 +134,9 @@ pub const fn pow(base: u32, mut exp: u32) -> u32 {
 }
 
 /// Multiplicative inverse `a^(P - 2) mod P` via Fermat's Little Theorem (`None` iff `a ≡ 0 mod P`).
+///
+/// Status: Rust-only prototype (tested in Rust; no Lean theorem or differential vectors yet —
+/// do not call from consensus code until formalized under `ARCHITECTURE.md` §8).
 pub const fn inv(a: u32) -> Option<u32> {
     let a = canonicalize(a);
     if a == 0 {

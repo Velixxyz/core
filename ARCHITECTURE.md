@@ -4,8 +4,8 @@
 - **Governance anchor:** [`CONSTITUTION.md`](./CONSTITUTION.md). Where this document and the Constitution disagree, the Constitution wins.
 - **Purpose:** Fix a minimal baseline for **Testnet v0 (`crates/node`)**, and — more importantly — list the decisions that become **permanent at Mainnet** under §1.3 ossification, so they are settled deliberately rather than by default.
 
-**Reading guide.** Every quantitative claim carries a tag:
-`[measured: <source>]` reproducible benchmark or merged test · `[proved: <theorem>]` Lean 4, standard axioms · `[estimate]` analysis not yet backed by an executable artifact (Constitution §2.2: estimates are not security claims).
+**Reading guide.** Every quantitative or correctness claim carries a tag:
+`[measured: <source>]` reproducible benchmark · `[tested: <tests>]` merged tests run in CI in debug and `--release` (evidence, not a proof) · `[proved: <theorem>]` Lean 4, standard axioms · `[estimate]` analysis not yet backed by an executable artifact (Constitution §2.2: estimates are not security claims).
 
 ---
 
@@ -119,8 +119,8 @@ Credit is recorded per [`INCENTIVES.md`](./INCENTIVES.md) (Credit-Only transitio
 
 | # | Finding | Author / PR | Target | Required change |
 | --- | --- | --- | --- | --- |
-| 1 | Merkle second-preimage / internal-node forgery | `@lihaoxi`, #46 | `main` (`merkle.rs`) | New `spec-lock-approved` Merkle spec: `0x00` leaf / `0x01` node domain separation **plus** proof length = depth derived from a committed leaf count (keeps single-leaf trees valid; also blocks CVE-2012-2459 duplicate-leaf ambiguity). |
-| 2 | Consensus bounds only checked in debug builds | `@lihaoxi`, #46 | `main` (`mersenne31.rs`, 7 `debug_assert!` sites) | Checked bounds in release builds for every consensus invariant. |
+| 1 | Merkle second-preimage / internal-node forgery | `@lihaoxi`, #46 | `main` (`merkle.rs`) | `0x00` leaf / `0x01` node domain separation, **plus** proof length = depth derived from a committed leaf count (single-leaf trees stay valid), **plus** sentinel padding (`0x02`) instead of last-leaf duplication, which blocks CVE-2012-2459. **Status:** Rust verifier and builder in #53. Lean spec and vectors pending in #56. |
+| 2 | Consensus bounds only checked in debug builds | `@lihaoxi`, #46 | `main` (`mersenne31.rs`, 7 `debug_assert!` sites) | Checked bounds in release builds for every consensus invariant. **Status:** fixed in #53, G3 now also runs `--release` tests, and the full-`u64` 3-fold reduction proof (`fastReduce3_eq_mod`) landed in #66. |
 | 3 | First-block midstate shortcut; non-canonical `n_bits` | `@moxingddyp`, #43 | Draft #39 | Nonce-first header (§3); enforce `compress(expand(n_bits)) == n_bits`. |
 | 4 | `u128` overflow in DAA → monotonicity inversion | `@moxingddyp`, #41 | Draft #38 | Full 256-bit target arithmetic with checked signed drift. |
 | 5 | HTLC fee-siphoning, supply-minting, sighash, timelock breaks | `@khanglvm`, #50 | Draft #48 | Single spend template for Testnet v0; richer templates only after formal specification. |
@@ -136,12 +136,15 @@ Design inputs (not yet ratified): Draft RFCs #38/#39 (`@Seraphimchyk`), #35 (`@k
 | Claim | Status |
 | --- | --- |
 | 21 M cap and halving schedule (Bitcoin constants) | `[proved]` in `lean/monetary-invariants` (see §4.2 on rescaling) |
-| Mersenne31 field arithmetic | `[proved]` in `lean/mersenne31` |
+| Mersenne31 ring laws (closure, commutativity, associativity, distributivity, identities, additive inverse) and `fastReduce x = x % P` for `x < 2^62` | `[proved]` in `lean/mersenne31` (G1 spec-locked in `Mersenne31Spec.lean`) |
+| Mersenne31 3-fold `fastReduce3 x = x % P` for all `u64` (`x < 2^64`) and agreement with `fastReduce` on `x < 2^62` | `[proved]` in `lean/mersenne31/Mersenne31/FastReduce64.lean` (#66; standard axioms, not yet moved into G1-locked `Mersenne31Spec.lean`) |
+| Mersenne31 multiplicative inverse (`inv`) | `[tested]` in Rust only (`crates/core-types`). `inv` has no Lean theorem yet |
+| Domain-separated, depth-checked Merkle (`0x00`/`0x01`/`0x02` tags, sentinel padding) | `[tested]` in Rust (#53, all indices for `n ≤ 17`, mutation and odd-tree regressions). Lean spec and vectors pending in #56 |
 | PoW verification ≈ 4.7 µs, ≈ 200 B state | `[measured: Draft PR #39 crates/pow-bench]` — not yet merged or independently reproduced |
-| Orbit/LEO orphan rate, DAA partition recovery, rental-attack cost | `[estimate]` — harnesses required (A1–A3) |
+| Orbit/LEO orphan rate, DAA partition recovery, rental-attack cost | `[estimate]` — deterministic harnesses in `crates/adversary-sim` (#59); hardware and link inputs remain `[estimate]` pending sourced telemetry |
 | Throughput ≈ 2.1 tx/s | `[estimate]` — arithmetic in §4.3 |
 
-CI note: G2 currently builds a hard-coded package list (`CoreLemmas`, `monetary-invariants`, `mersenne31`, plus `open-challenges`). Auto-discovery of all `lean/` packages is a planned follow-up.
+CI note: G2 auto-discovers every `lean/<pkg>/` Lake package and **fails closed**. Every package must run `lake exe axioms` unless it is explicitly allowlisted as statement-only (today only `lean/open-challenges`). G3 runs the Rust tests in both debug and `--release` (#53).
 
 ### Minimum proofs
 
@@ -152,3 +155,25 @@ CI note: G2 currently builds a hard-coded package list (`CoreLemmas`, `monetary-
 | Domain-separated, depth-checked Merkle binding | Canonical sighash: distinct transactions or networks never share a sighash |
 | Header and transaction encoding round-trip + canonicity | Chain-level supply soundness across reorgs |
 | Rust ↔ Lean differential vectors for each of the above (as today for Merkle and Mersenne31) | Same, plus fuzzing of all consensus decoders in release mode |
+
+### Consensus admission rule
+
+Consensus code (anything in `crates/node` or its workspace dependencies that decides block or transaction validity or heaviest-work chain selection) admits components through one of two paths.
+
+**(a) Protocol-specific consensus logic** covers all non-primitive consensus rules — including, without limitation, emission, coinbase maturity and fee accounting, Merkle binding, the 256-bit ASERT DAA, `n_bits` target expansion/canonicity and PoW comparison, `MTP-11` timestamp and locktime bounds, block size and resource limits (`B_max`), canonical header and transaction encodings, sighash construction and domain tags, spend-template and `scheme_id` dispatch rules, the UTXO state transition, and cumulative-work fork choice. It may be called only when **all** of the following hold:
+
+1. A `*Spec.lean` statement is merged and spec-locked (G1).
+2. Its proofs pass G2 with standard axioms only.
+3. Rust ↔ Lean differential vectors for it are checked in CI.
+
+Until then it stays a Rust-only prototype and must say so in its docs. Example: `verify_domain_merkle_proof` remains Rust-only until #56 lands. Decoders must also reject non-canonical encodings (e.g. `mersenne31::from_canonical`, tracked in #57).
+
+**(b) Standardized cryptographic primitives** are `SHA3-256` (FIPS 202), `SLH-DSA-SHA2-128s` / `SLH-DSA-SHAKE-128s` (FIPS 205), and any second hash family chosen under §3 / §5 Q1 (`RFC-002`). They are admitted when:
+
+1. The implementation is pinned and permissively licensed (G0).
+2. It passes the official known-answer tests in CI: NIST CAVP/ACVP vectors for FIPS algorithms, or the designers' reference vectors otherwise.
+3. It is differentially tested in CI (on both valid and malformed inputs) against an independent reference implementation; any waiver for a newly standardized primitive with only one implementation requires an external audit and maintainer `spec-lock-approved` sign-off.
+
+Formal verification of the primitive itself is optional. Lean specs under (a) model these primitives as **abstract functions with explicitly stated assumptions** (e.g. collision resistance, expressed as collision extraction, not as an `axiom`). Everything that *calls* or wraps a primitive (parameter/mode/context selection, `scheme_id` dispatch, message encoding, domain separation, tag bytes) is protocol logic and falls under (a).
+
+**Review requirement.** Architecture, governance, CI/verification-gate, and consensus-design PRs need at least two independent review passes before merge (see [`AGENTS.md`](./AGENTS.md) §1.7).

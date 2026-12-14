@@ -1,0 +1,17 @@
+[package]
+name = "crypto-diff"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Differential cryptographic testing harness: libcrux vs RustCrypto hash implementations (ARCHITECTURE.md section 8(b) admission gate)"
+
+[dependencies]
+libcrux-sha3 = "=0.0.13"
+libcrux-sha2 = "=0.0.11"
+sha3 = "=0.12.0"
+shake = "=0.1.0"
+sha2 = "=0.11.3"
+pq-bench = { path = "../pq-bench" }
+slh-dsa = "=0.2.0"
+fips205 = { version = "=0.5.0", default-features = false, features = ["slh-dsa-sha2-128s", "slh-dsa-shake-128s"] }

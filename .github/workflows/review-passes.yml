@@ -1,0 +1,106 @@
+name: "AGENTS 1.7 Review Passes"
+
+# Only default-branch code counts reviews. The unprivileged relay supplies
+# no code, artifacts, or verdicts. Comments can also trigger a direct recount.
+on:
+  # A relay is a latency optimization. Default-branch reconciliation must
+  # also run without any PR-side event, including for unchanged commits.
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_run:
+    workflows: ["AGENTS 1.7 Review Event"]
+    types: [completed]
+  issue_comment:
+    types: [created, edited, deleted]
+  # A new counting rule can invalidate a status even if the PR head hasn't moved.
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/review-event.yml
+      - .github/workflows/review-passes.yml
+      - scripts/check_review_passes.py
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Open PR number to recount
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  resolve:
+    name: "AGENTS 1.7: Resolve open heads"
+    if: >-
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request) ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.path == '.github/workflows/review-event.yml' &&
+       (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'pull_request_review')) ||
+      ((github.event_name == 'schedule' || github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+       github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      heads: ${{ steps.resolve.outputs.heads }}
+    steps:
+      - id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.issue.number || inputs.pr }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_TITLE: ${{ github.event.workflow_run.display_title }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # A workflow_run from a fork can have an empty pull_requests array.
+          # Match live heads, never a PR number or status from the relay.
+          previous=''
+          if [[ "$RUN_TITLE" =~ ' previous='([0-9a-f]{40})$ ]]; then
+            previous="${BASH_REMATCH[1]}"
+          fi
+          heads=$(gh api --paginate "repos/$REPO/pulls?state=open&base=main&per_page=100" |
+            jq -cs --arg event "$GITHUB_EVENT_NAME" --arg pr "$PR_NUMBER" \
+              --arg head "$HEAD_SHA" --arg previous "$previous" '
+              [ .[][] |
+                select($event == "push" or $event == "schedule" or
+                  ($event == "workflow_run" and (.head.sha == $head or .head.sha == $previous)) or
+                  (($event == "issue_comment" or $event == "workflow_dispatch") and (.number | tostring) == $pr)) |
+                .head.sha ] | unique')
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$heads" == '[]' ]]; then
+            echo "::error::Select an open PR targeting main"
+            exit 1
+          fi
+          echo "heads=$heads" >> "$GITHUB_OUTPUT"
+
+  count-passes:
+    name: "AGENTS 1.7: Count Review Passes"
+    needs: resolve
+    if: needs.resolve.outputs.heads != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        head: ${{ fromJSON(needs.resolve.outputs.heads) }}
+    concurrency:
+      group: review-passes-${{ matrix.head }}
+      cancel-in-progress: true
+    steps:
+      - name: Checkout default branch (never the PR head)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Count passes and post commit status
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ matrix.head }}
+        run: python3 scripts/check_review_passes.py --repo "$REPO" --head-sha "$HEAD_SHA" --post-status
